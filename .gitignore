@@ -1,0 +1,10 @@
+dataset/*
+!dataset/.gitkeep
+attendance_records/
+students.csv
+attendance.csv
+demo*.jpg
+*.pt
+.ipynb_checkpoints/
+__pycache__/
+Untitled*.ipynb

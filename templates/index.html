@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Digital Attendance</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="wrap">
+  <header class="navbar">
+    <div class="brand">🎓 Digital Attendance</div>
+    <nav>
+      <a class="nav-link active" href="/">Mark Attendance</a>
+      <a class="nav-link" href="/students">Manage Students</a>
+    </nav>
+  </header>
+
+  <h1 class="hero">Digital Face-Recognition<br>Attendance System</h1>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Live Camera</h2>
+      <div class="cam">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <p class="hint">Look at the camera. Attendance is marked automatically when your face is recognised.</p>
+    </section>
+
+    <aside>
+      <div class="stats">
+        <div class="stat present"><b id="nPresent">0</b><span>Present</span></div>
+        <div class="stat absent"><b id="nAbsent">0</b><span>Absent</span></div>
+        <div class="stat total"><b id="nTotal">0</b><span>Registered</span></div>
+      </div>
+
+      <section class="card">
+        <h2>Today's Attendance</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Time</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+const video = document.getElementById("video");
+const overlay = document.getElementById("overlay");
+const grab = document.createElement("canvas");
+let busy = false, total = 0, present = 0;
+const SEND_WIDTH = 480;
+
+navigator.mediaDevices.getUserMedia({ video: true })
+  .then(s => { video.srcObject = s; })
+  .catch(() => alert("Camera access denied"));
+
+function updateStats() {
+  document.getElementById("nPresent").textContent = present;
+  document.getElementById("nTotal").textContent = total;
+  document.getElementById("nAbsent").textContent = Math.max(total - present, 0);
+}
+
+async function tick() {
+  if (busy || !video.videoWidth) return;
+  busy = true;
+  const w = SEND_WIDTH, h = Math.round(w * video.videoHeight / video.videoWidth);
+  grab.width = w; grab.height = h;
+  grab.getContext("2d").drawImage(video, 0, 0, w, h);
+  overlay.width = w; overlay.height = h;
+  try {
+    const res = await fetch("/recognize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: grab.toDataURL("image/jpeg", 0.8) })
+    });
+    const faces = await res.json();
+    const ctx = overlay.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 3; ctx.font = "bold 16px Arial";
+    faces.forEach(f => {
+      ctx.strokeStyle = ctx.fillStyle = f.label === "Unknown" ? "#ff4d4f" : "#2ee06e";
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillText(f.label, f.x, f.y - 6);
+    });
+    loadAttendance();
+  } catch (e) { console.log(e); }
+  busy = false;
+}
+
+async function loadAttendance() {
+  const data = await (await fetch("/attendance")).json();
+  present = data.length;
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  if (!data.length) {
+    tbody.innerHTML = '<tr><td class="empty" colspan="4">No one marked present yet</td></tr>';
+  } else {
+    data.forEach(r => {
+      const tr = document.createElement("tr");
+      [r["Student ID"], r["Student Name"], r["Date"], r["Time"]].forEach(v => {
+        const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+  updateStats();
+}
+
+async function loadTotal() {
+  const list = await (await fetch("/api/students")).json();
+  total = list.length;
+  updateStats();
+}
+
+setInterval(tick, 1000);
+setInterval(loadTotal, 15000);
+loadAttendance();
+loadTotal();
+</script>
+</body>
+</html>

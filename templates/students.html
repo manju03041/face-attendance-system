@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage Students</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="wrap">
+  <header class="navbar">
+    <div class="brand">🎓 Digital Attendance</div>
+    <nav>
+      <a class="nav-link" href="/">Mark Attendance</a>
+      <a class="nav-link active" href="/students">Manage Students</a>
+    </nav>
+  </header>
+
+  <h1 class="hero">Student Registration</h1>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Register New Student</h2>
+      <div class="field">
+        <input id="name" placeholder="Student name (required)">
+        <input id="sid" placeholder="Student ID (optional, auto-assigned if empty)">
+      </div>
+      <div class="cam"><video id="video" autoplay playsinline muted></video></div>
+      <div style="margin-top:10px">
+        <button class="btn btn-blue" onclick="capture()">📷 Capture Photo</button>
+        <button class="btn btn-yellow" onclick="clearShots()">Clear Photos</button>
+        <button class="btn btn-green" onclick="saveStudent()">✔ Save Student</button>
+      </div>
+      <p class="hint">Take 2-4 photos from slightly different angles with your face clearly visible.</p>
+      <div class="thumbs" id="thumbs"></div>
+      <div class="msg" id="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>Registered Students</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Name</th><th>Photos</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+  </main>
+</div>
+
+<script>
+const video = document.getElementById("video");
+const msg = document.getElementById("msg");
+let shots = [];
+
+navigator.mediaDevices.getUserMedia({ video: true })
+  .then(s => { video.srcObject = s; })
+  .catch(() => { msg.textContent = "Camera access denied"; });
+
+function showShots() {
+  document.getElementById("thumbs").innerHTML = shots.map(s => `<img src="${s}">`).join("");
+}
+function capture() {
+  if (!video.videoWidth) return;
+  if (shots.length >= 5) { msg.textContent = "Maximum 5 photos"; return; }
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  shots.push(c.toDataURL("image/jpeg", 0.9));
+  showShots();
+}
+function clearShots() { shots = []; showShots(); }
+
+async function saveStudent() {
+  msg.textContent = "Saving... please wait";
+  const res = await fetch("/api/students/add", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: document.getElementById("name").value,
+      id: document.getElementById("sid").value,
+      images: shots
+    })
+  });
+  const data = await res.json();
+  msg.textContent = data.message || data.error;
+  if (data.ok) {
+    document.getElementById("name").value = "";
+    document.getElementById("sid").value = "";
+    clearShots();
+    loadStudents();
+  }
+}
+
+async function removeStudent(id, name) {
+  if (!confirm(`Remove ${name}? Their photos will be deleted.`)) return;
+  const res = await fetch("/api/students/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id })
+  });
+  const data = await res.json();
+  msg.textContent = data.message || data.error;
+  loadStudents();
+}
+
+async function loadStudents() {
+  const list = await (await fetch("/api/students")).json();
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td class="empty" colspan="4">No students registered</td></tr>';
+    return;
+  }
+  list.forEach(s => {
+    const tr = document.createElement("tr");
+    [s.id, s.name, s.faces].forEach(v => {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    });
+    const td = document.createElement("td");
+    const b = document.createElement("button");
+    b.className = "btn btn-red"; b.textContent = "Remove";
+    b.onclick = () => removeStudent(s.id, s.name);
+    td.appendChild(b); tr.appendChild(td);
+    tbody.appendChild(tr);
+  });
+}
+loadStudents();
+</script>
+</body>
+</html>

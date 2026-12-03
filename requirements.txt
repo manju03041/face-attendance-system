@@ -1,0 +1,6 @@
+flask
+deepface
+tf-keras
+opencv-python==4.10.0.84
+pandas
+numpy
